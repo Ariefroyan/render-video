@@ -1,0 +1,55 @@
+name: Render Video
+on:
+  workflow_dispatch:
+    inputs:
+      halaman:
+        description: File HTML episode
+        required: true
+        default: lomba.html
+      durasi:
+        description: Durasi detik
+        required: true
+        default: '152.1'
+      nama:
+        description: Nama hasil
+        required: true
+        default: video-lomba-tidur
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pasang ffmpeg dan Playwright
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          npm init -y >/dev/null 2>&1
+          npm i playwright
+          npx playwright install --with-deps chromium
+      - name: Render 3 bagian paralel
+        env:
+          HALAMAN: ${{ inputs.halaman }}
+          DURASI: ${{ inputs.durasi }}
+          NAMA: ${{ inputs.nama }}
+        run: |
+          sed -i "s|createRequire('/home/kantor/kantor/carousel/node_modules/')('playwright')|createRequire(import.meta.url)('playwright')|" video/tiga/render-3d.mjs || true
+          mkdir -p video/out/render
+          B=$(python3 -c "print(f'{float(\"$DURASI\")/3:.1f}')")
+          C=$(python3 -c "print(f'{2*float(\"$DURASI\")/3:.1f}')")
+          node video/tiga/render-3d.mjs "$HALAMAN" video video/out/render/bagian-a.mp4 0 "$B" &
+          node video/tiga/render-3d.mjs "$HALAMAN" video video/out/render/bagian-b.mp4 "$B" "$C" &
+          node video/tiga/render-3d.mjs "$HALAMAN" video video/out/render/bagian-c.mp4 "$C" "$DURASI" &
+          wait
+          printf "file 'bagian-a.mp4'\nfile 'bagian-b.mp4'\nfile 'bagian-c.mp4'\n" > video/out/render/daftar.txt
+          ffmpeg -y -f concat -safe 0 -i video/out/render/daftar.txt -c copy video/out/render/bisu.mp4
+          EP=${NAMA#video-}
+          if [ -f "video/tiga/campur-audio-$EP.py" ]; then python3 "video/tiga/campur-audio-$EP.py" video/out/render/bisu.mp4 "$NAMA.mp4"; else cp video/out/render/bisu.mp4 "$NAMA.mp4"; fi
+          ls -lh "$NAMA.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.nama }}
+          path: ${{ inputs.nama }}.mp4
+          retention-days: 7
